@@ -102,3 +102,11 @@ footer { border-top:1px solid var(--line); padding:32px 0; font-size:.85rem; col
   .cities a { aspect-ratio:4/3; }
   .cols { grid-template-columns:1.5fr 1fr; }
 }
+
+.skeleton .shot, .skeleton i { background:linear-gradient(100deg,#eee 30%,#f8f8f8 50%,#eee 70%) 0 0/200% 100%; animation:shimmer 1.3s linear infinite; }
+.skeleton i { display:block; height:14px; border-radius:6px; margin:10px 0; }
+.skeleton i:first-child { width:45%; height:22px; }
+.skeleton i:last-child { width:70%; }
+.retry { margin:8px 0; }
+@keyframes shimmer { to { background-position:-200% 0; } }
+@media (prefers-reduced-motion:reduce) { .skeleton .shot, .skeleton i { animation:none; } }

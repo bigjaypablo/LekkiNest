@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import "./index.css";
+import { fetchListings, readCache, writeCache } from "./data.js";
+import { Skeletons, Retry, NotFound } from "./States.jsx";
+
+const LOADING = "Loading homes…";
 
 const BRAND = "Marlowe & Vale";
 const EMAIL = ""; // where tour requests should go
-const API = "https://public-api.wordpress.com/wp/v2/sites/lekkinest.wordpress.com/pages?_embed&per_page=100";
 
 const parse = html => new DOMParser().parseFromString(html, "text/html");
 const clean = html => parse(html).body.textContent.replace(/\s+/g, " ").trim();
@@ -120,8 +123,8 @@ function Home({ homes, status, ...p }) {
 
       <section className="wrap sec">
         <div className="head"><h2>Homes for you</h2><a href="#/homes">See all</a></div>
-        {status && <p className="muted">{status}</p>}
-        <div className="rail">{homes.map(h => <Card key={h.id} h={h} {...p} />)}</div>
+        {status && status !== LOADING && <><p className="muted">{status}</p><Retry /></>}
+        <div className="rail">{status === LOADING && <Skeletons />}{homes.map(h => <Card key={h.id} h={h} {...p} />)}</div>
       </section>
 
       <section className="wrap sec"><Afford homes={homes} /></section>
@@ -171,7 +174,8 @@ function Homes({ homes, status, params, ...p }) {
         {max > 0 && <button onClick={() => setMax(0)}>Under {usd(max)} ✕</button>}
       </div>
       <p className="muted">{status || `${list.length} ${list.length === 1 ? "result" : "results"}`}</p>
-      <div className="grid">{list.map(h => <Card key={h.id} h={h} {...p} />)}</div>
+      {status && status !== LOADING && <Retry />}
+      <div className="grid">{status === LOADING && <Skeletons count={6} />}{list.map(h => <Card key={h.id} h={h} {...p} />)}</div>
     </section>
   );
 }
@@ -256,21 +260,23 @@ function readSaved() {
 }
 
 export default function App() {
-  const [raw, setRaw] = useState([]);
-  const [status, setStatus] = useState("Loading homes…");
+  const [raw, setRaw] = useState(readCache);
+  const [status, setStatus] = useState(() => (readCache().length ? "" : LOADING));
   const [hash, setHash] = useState(location.hash);
   const [menu, setMenu] = useState(false);
   const [saved, setSaved] = useState(readSaved);
 
   useEffect(() => {
-    fetch(API)
-      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+    fetchListings()
       .then(d => {
         const list = d.map(toHome).filter(Boolean);
         setRaw(list);
-        setStatus(list.length ? "" : "No US listings yet. Publish them as Pages in WordPress.");
+        writeCache(list);
+        setStatus(list.length ? "" : "No homes are listed right now.");
       })
-      .catch(() => setStatus("We could not load the homes. Please refresh."));
+      .catch(() => {
+        if (!readCache().length) setStatus("We could not load the homes.");
+      });
   }, []);
 
   useEffect(() => {
@@ -298,7 +304,8 @@ export default function App() {
   else if (path.startsWith("/home/")) view = one ? <Detail key={one.id} h={one} {...p} /> : <p className="wrap sec page">{status || "Home not found."}</p>;
   else if (path === "/about") view = <About />;
   else if (path === "/contact") view = <Contact />;
-  else view = <Home {...p} />;
+  else if (!path || path === "/") view = <Home {...p} />;
+  else view = <NotFound />;
   const links = [["Buy", "#/homes?type=buy"], ["Rent", "#/homes?type=rent"], ["Sell", "#/contact"], ["About", "#/about"]];
 
   return (
