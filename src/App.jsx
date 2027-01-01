@@ -3,6 +3,7 @@ import "./index.css";
 import { fetchListings, readCache, writeCache } from "./data.js";
 import { Skeletons, Retry, NotFound } from "./States.jsx";
 import { Legal, pages } from "./Legal.jsx";
+import { currentUrl, navigate } from "./router.js";
 
 const LOADING = "Loading homes…";
 
@@ -48,7 +49,7 @@ function Card({ h, saved, toggle }) {
   const on = saved.includes(h.id);
   return (
     <div className="card">
-      <a href={`#/home/${h.id}`}>
+      <a href={`/home/${h.id}`}>
         <div className="shot">
           <img src={h.images[0]} alt={h.title} loading="lazy" />
           <span className="badge">{h.rent ? "For rent" : "For sale"}</span>
@@ -67,7 +68,7 @@ function Card({ h, saved, toggle }) {
 function SearchBox() {
   const [q, setQ] = useState("");
   return (
-    <form className="searchbox" onSubmit={e => { e.preventDefault(); location.hash = `/homes?${new URLSearchParams({ q })}`; }}>
+    <form className="searchbox" onSubmit={e => { e.preventDefault(); navigate(`/homes?${new URLSearchParams({ q })}`); }}>
       <input value={q} onChange={e => setQ(e.target.value)} placeholder="City, state or home type" aria-label="Search homes" />
       <button aria-label="Search"><Icon n="search" /></button>
     </form>
@@ -98,7 +99,7 @@ function Afford({ homes }) {
         <p>Estimated home price</p>
         <strong>{usd(max)}</strong>
         <p>{usd(monthly)} a month toward your loan</p>
-        <a className="btn" href={`#/homes?type=buy&max=${Math.round(max)}`}>See {fits} {fits === 1 ? "home" : "homes"} in range</a>
+        <a className="btn" href={`/homes?type=buy&max=${Math.round(max)}`}>See {fits} {fits === 1 ? "home" : "homes"} in range</a>
         <small>Assumes 36% of income for debts, a 30-year loan at 6.5%. Excludes taxes and insurance. Not a loan offer.</small>
       </div>
     </div>
@@ -106,9 +107,9 @@ function Afford({ homes }) {
 }
 
 const services = [
-  ["home", "Buy a home", "Compare prices and space, then tour the ones that fit.", "Browse homes", "#/homes?type=buy"],
-  ["key", "Rent a home", "See monthly prices upfront and request a viewing.", "Find rentals", "#/homes?type=rent"],
-  ["tag", "Sell a home", "Tell us about your property and plan the next step.", "Talk to us", "#/contact"],
+  ["home", "Buy a home", "Compare prices and space, then tour the ones that fit.", "Browse homes", "/homes?type=buy"],
+  ["key", "Rent a home", "See monthly prices upfront and request a viewing.", "Find rentals", "/homes?type=rent"],
+  ["tag", "Sell a home", "Tell us about your property and plan the next step.", "Talk to us", "/contact"],
 ];
 
 function Home({ homes, status, ...p }) {
@@ -123,7 +124,7 @@ function Home({ homes, status, ...p }) {
       </section>
 
       <section className="wrap sec">
-        <div className="head"><h2>Homes for you</h2><a href="#/homes">See all</a></div>
+        <div className="head"><h2>Homes for you</h2><a href="/homes">See all</a></div>
         {status && status !== LOADING && <><p className="muted">{status}</p><Retry /></>}
         <div className="rail">{status === LOADING && <Skeletons />}{homes.map(h => <Card key={h.id} h={h} {...p} />)}</div>
       </section>
@@ -144,7 +145,7 @@ function Home({ homes, status, ...p }) {
       <section className="wrap sec">
         <h2>Explore by city</h2>
         <div className="cities">{homes.map(h => (
-          <a key={h.id} href={`#/homes?q=${encodeURIComponent(h.place)}`}>
+          <a key={h.id} href={`/homes?q=${encodeURIComponent(h.place)}`}>
             <img src={h.images[0]} alt="" loading="lazy" /><span>{h.place}</span>
           </a>
         ))}</div>
@@ -220,7 +221,7 @@ function Detail({ h, saved, toggle }) {
   const on = saved.includes(h.id);
   return (
     <article className="wrap sec page">
-      <a className="back" href="#/homes">← Back to search</a>
+      <a className="back" href="/homes">← Back to search</a>
       <div className="photos">{h.images.map((src, i) => <img key={src} src={src} alt={i ? "" : h.title} />)}</div>
       <p className="muted">Swipe for more photos.{h.stock && " Illustrative photography."}</p>
       <div className="cols">
@@ -263,7 +264,7 @@ function readSaved() {
 export default function App() {
   const [raw, setRaw] = useState(readCache);
   const [status, setStatus] = useState(() => (readCache().length ? "" : LOADING));
-  const [hash, setHash] = useState(location.hash);
+  const [hash, setHash] = useState(currentUrl);
   const [menu, setMenu] = useState(false);
   const [saved, setSaved] = useState(readSaved);
 
@@ -281,13 +282,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const go = () => { setHash(location.hash); setMenu(false); window.scrollTo({ top: 0, behavior: "instant" }); document.getElementById("main")?.focus({ preventScroll: true }); };
-    window.addEventListener("hashchange", go);
-    return () => window.removeEventListener("hashchange", go);
+    const go = () => { setHash(currentUrl()); setMenu(false); window.scrollTo({ top: 0, behavior: "instant" }); document.getElementById("main")?.focus({ preventScroll: true }); };
+    window.addEventListener("popstate", go);
+    return () => window.removeEventListener("popstate", go);
   }, []);
 
   useEffect(() => {
-    const home = !hash || hash === "#/";
+    const home = hash === "/";
     const heading = !home && document.querySelector("main h1")?.textContent;
     document.title = `${heading || "Homes across the US"} | ${BRAND}`;
   }, [hash, raw]);
@@ -310,7 +311,7 @@ export default function App() {
   };
   const p = { homes, status, saved, toggle };
 
-  const [path, query = ""] = hash.replace(/^#/, "").split("?");
+  const [path, query = ""] = hash.split("?");
   const one = path.startsWith("/home/") && homes.find(h => h.id === path.split("/")[2]);
   let view;
   if (path === "/homes") view = <Homes key={hash} params={new URLSearchParams(query)} {...p} />;
@@ -320,30 +321,30 @@ export default function App() {
   else if (!path || path === "/") view = <Home {...p} />;
   else if (pages[path]) view = <Legal path={path} />;
   else view = <NotFound />;
-  const links = [["Buy", "#/homes?type=buy"], ["Rent", "#/homes?type=rent"], ["Sell", "#/contact"], ["About", "#/about"]];
+  const links = [["Buy", "/homes?type=buy"], ["Rent", "/homes?type=rent"], ["Sell", "/contact"], ["About", "/about"]];
 
   return (
     <>
       <button className="skip" onClick={() => document.getElementById("main").focus()}>Skip to content</button>
       <header>
-        <a className="logo" href="#/"><Icon n="home" />{BRAND}</a>
+        <a className="logo" href="/"><Icon n="home" />{BRAND}</a>
         <nav className={menu ? "open" : ""}>{links.map(([t, href]) => <a key={t} href={href} onClick={() => setMenu(false)}>{t}</a>)}</nav>
-        <a className="btn small" href="#/contact">Contact</a>
+        <a className="btn small" href="/contact">Contact</a>
       </header>
       <main id="main" tabIndex={-1}>{view}</main>
       <footer>
         <div className="wrap">
-          <div className="foot">{links.map(([t, href]) => <a key={t} href={href}>{t}</a>)}<a href="#/contact">Contact</a><a href="#/homes?saved=1">Saved homes</a></div>
-          <div className="foot legal">{Object.entries(pages).map(([path, [title]]) => <a key={path} href={`#${path}`}>{title}</a>)}</div>
+          <div className="foot">{links.map(([t, href]) => <a key={t} href={href}>{t}</a>)}<a href="/contact">Contact</a><a href="/homes?saved=1">Saved homes</a></div>
+          <div className="foot legal">{Object.entries(pages).map(([path, [title]]) => <a key={path} href={path}>{title}</a>)}</div>
           <p>Equal Housing Opportunity.</p>
           <p>Demonstration project. {BRAND} and its listings are fictional. Stock photography from Pixabay.</p>
           <b>© 2027 {BRAND}</b>
         </div>
       </footer>
       <div className="tabbar">
-        <a href="#/homes"><Icon n="search" />Search</a>
-        <a href="#/homes?saved=1"><Icon n="heart" />Saved ({saved.length})</a>
-        <a href="#/contact"><Icon n="tour" />Tour</a>
+        <a href="/homes"><Icon n="search" />Search</a>
+        <a href="/homes?saved=1"><Icon n="heart" />Saved ({saved.length})</a>
+        <a href="/contact"><Icon n="tour" />Tour</a>
         <button onClick={() => setMenu(!menu)} aria-expanded={menu}><Icon n="menu" />Menu</button>
       </div>
     </>

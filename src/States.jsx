@@ -16,7 +16,7 @@ export const NotFound = () => (
   <section className="wrap sec page">
     <h1>Page not found</h1>
     <p>That page does not exist or has moved.</p>
-    <a className="btn" href="#/">Go home</a>
+    <a className="btn" href="/">Go home</a>
   </section>
 );
 
