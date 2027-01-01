@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./index.css";
 import { fetchListings, readCache, writeCache } from "./data.js";
 import { Skeletons, Retry, NotFound } from "./States.jsx";
+import { Legal, pages } from "./Legal.jsx";
 
 const LOADING = "Loading homes…";
 
@@ -173,7 +174,7 @@ function Homes({ homes, status, params, ...p }) {
         <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort"><option value="new">Newest</option><option value="low">Lowest price</option><option value="high">Highest price</option></select>
         {max > 0 && <button onClick={() => setMax(0)}>Under {usd(max)} ✕</button>}
       </div>
-      <p className="muted">{status || `${list.length} ${list.length === 1 ? "result" : "results"}`}</p>
+      <p className="muted" role="status">{status || `${list.length} ${list.length === 1 ? "result" : "results"}`}</p>
       {status && status !== LOADING && <Retry />}
       <div className="grid">{status === LOADING && <Skeletons count={6} />}{list.map(h => <Card key={h.id} h={h} {...p} />)}</div>
     </section>
@@ -280,9 +281,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const go = () => { setHash(location.hash); setMenu(false); window.scrollTo({ top: 0, behavior: "instant" }); };
+    const go = () => { setHash(location.hash); setMenu(false); window.scrollTo({ top: 0, behavior: "instant" }); document.getElementById("main")?.focus({ preventScroll: true }); };
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
+  }, []);
+
+  useEffect(() => {
+    const home = !hash || hash === "#/";
+    const heading = !home && document.querySelector("main h1")?.textContent;
+    document.title = `${heading || "Homes across the US"} | ${BRAND}`;
+  }, [hash, raw]);
+
+  useEffect(() => {
+    const esc = e => { if (e.key === "Escape") setMenu(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
   }, []);
 
   const homes = raw.map((h, i) => ({
@@ -305,20 +318,24 @@ export default function App() {
   else if (path === "/about") view = <About />;
   else if (path === "/contact") view = <Contact />;
   else if (!path || path === "/") view = <Home {...p} />;
+  else if (pages[path]) view = <Legal path={path} />;
   else view = <NotFound />;
   const links = [["Buy", "#/homes?type=buy"], ["Rent", "#/homes?type=rent"], ["Sell", "#/contact"], ["About", "#/about"]];
 
   return (
     <>
+      <button className="skip" onClick={() => document.getElementById("main").focus()}>Skip to content</button>
       <header>
         <a className="logo" href="#/"><Icon n="home" />{BRAND}</a>
         <nav className={menu ? "open" : ""}>{links.map(([t, href]) => <a key={t} href={href} onClick={() => setMenu(false)}>{t}</a>)}</nav>
         <a className="btn small" href="#/contact">Contact</a>
       </header>
-      <main>{view}</main>
+      <main id="main" tabIndex={-1}>{view}</main>
       <footer>
         <div className="wrap">
           <div className="foot">{links.map(([t, href]) => <a key={t} href={href}>{t}</a>)}<a href="#/contact">Contact</a><a href="#/homes?saved=1">Saved homes</a></div>
+          <div className="foot legal">{Object.entries(pages).map(([path, [title]]) => <a key={path} href={`#${path}`}>{title}</a>)}</div>
+          <p>Equal Housing Opportunity.</p>
           <p>Demonstration project. {BRAND} and its listings are fictional. Stock photography from Pixabay.</p>
           <b>© 2027 {BRAND}</b>
         </div>

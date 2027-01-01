@@ -110,3 +110,9 @@ footer { border-top:1px solid var(--line); padding:32px 0; font-size:.85rem; col
 .retry { margin:8px 0; }
 @keyframes shimmer { to { background-position:-200% 0; } }
 @media (prefers-reduced-motion:reduce) { .skeleton .shot, .skeleton i { animation:none; } }
+
+:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+main:focus { outline:none; }
+.skip { position:absolute; left:-9999px; }
+.skip:focus { left:8px; top:8px; z-index:50; background:#fff; padding:10px 14px; border-radius:8px; }
+.foot.legal { font-size:.82rem; font-weight:400; }
