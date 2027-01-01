@@ -1,261 +1,327 @@
 import { useEffect, useState } from "react";
 import "./index.css";
 
+const BRAND = "Marlowe & Vale";
+const EMAIL = ""; // where tour requests should go
 const API = "https://public-api.wordpress.com/wp/v2/sites/lekkinest.wordpress.com/pages?_embed&per_page=100";
-// Your WhatsApp number with country code, digits only, e.g. "2348012345678"
-const WHATSAPP = "";
 
-const textOf = html => new DOMParser().parseFromString(html, "text/html").body.textContent.trim();
-const wa = msg => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`;
-const photo = (name, i) => `/photos/${name}-${(i % 6) + 1}.jpg`;
-const naira = n => "₦" + n.toLocaleString("en-NG");
+const parse = html => new DOMParser().parseFromString(html, "text/html");
+const clean = html => parse(html).body.textContent.replace(/\s+/g, " ").trim();
+const usd = n => "$" + Math.round(n).toLocaleString("en-US");
+const photo = (name, i = 0) => `/photos/${name}-${(i % 6) + 1}.jpg`;
 
-function toHome(page, i) {
-  const title = textOf(page.title.rendered);
-  const body = textOf(page.content.rendered);
-  const match = body.match(/₦([\d,]+)(\/year)?/);
-  if (!match) return null; // ordinary pages are not listings
-  const doc = new DOMParser().parseFromString(page.content.rendered, "text/html");
-  const own = [page._embedded?.["wp:featuredmedia"]?.[0]?.source_url, ...[...doc.images].map(x => x.src)].filter(Boolean);
+function toHome(page) {
+  const title = clean(page.title.rendered);
+  const body = clean(page.content.rendered);
+  const price = body.match(/\$([\d,]+)(\/month)?/);
+  if (!price) return null;
+  const [name, place = ""] = title.split(" in ");
+  const num = re => body.match(re)?.[1];
   return {
-    id: String(page.id),
-    title,
-    amount: Number(match[1].replace(/,/g, "")),
-    price: match[0],
-    about: body.replace(match[0], "").replace(/^[.\s]+/, ""),
-    deal: match[2] || /\brent\b/i.test(body) ? "Rent" : "Sale",
-    area: title.split(" in ")[1] || "Lagos",
-    beds: Number(title.match(/(\d+)-Bedroom/i)?.[1] || 0),
-    // Your WordPress photos come first; stock photos fill the gaps
-    images: own.length ? own : ["exterior", "living", "kitchen", "bedroom"].map(n => photo(n, i)),
-    stock: !own.length,
+    id: String(page.id), title, name, place,
+    amount: Number(price[1].replace(/,/g, "")),
+    price: price[0], rent: Boolean(price[2]),
+    beds: Number(num(/(\d+) bed/i) || 0), baths: num(/([\d.]+) bath/i), sqft: num(/([\d,]+) sq ?ft/i),
+    about: body.split(/sq ?ft\.?/i).pop().trim(),
+    own: [page._embedded?.["wp:featuredmedia"]?.[0]?.source_url, ...[...parse(page.content.rendered).images].map(x => x.src)].filter(Boolean),
   };
 }
 
-const Card = ({ h }) => (
-  <a className="card" href={`#/property/${h.id}`}>
-    <div className="frame"><img src={h.images[0]} alt={h.title} loading="lazy" /><span>For {h.deal.toLowerCase()}</span></div>
-    <div className="card-body">
-      <strong>{h.price}</strong>
-      <h3>{h.title}</h3>
-      <p>{h.area}, Lagos{h.beds ? ` · ${h.beds} bedrooms` : ""}</p>
+const specs = h => [h.beds && `${h.beds} bd`, h.baths && `${h.baths} ba`, h.sqft && `${h.sqft} sqft`].filter(Boolean).join(" | ");
+
+const paths = {
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5",
+  heart: "M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z",
+  tour: "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  home: "M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6",
+  key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm3 1 9-9m-4 4 3 3",
+  tag: "M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01",
+};
+const Icon = ({ n }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[n]} /></svg>;
+
+function Card({ h, saved, toggle }) {
+  const on = saved.includes(h.id);
+  return (
+    <div className="card">
+      <a href={`#/home/${h.id}`}>
+        <div className="shot">
+          <img src={h.images[0]} alt={h.title} loading="lazy" />
+          <span className="badge">{h.rent ? "For rent" : "For sale"}</span>
+        </div>
+        <div className="info">
+          <strong>{h.price.replace("/month", "/mo")}</strong>
+          <p>{specs(h)}</p>
+          <p className="muted">{h.name}, {h.place}</p>
+        </div>
+      </a>
+      <button className={`save ${on ? "on" : ""}`} onClick={() => toggle(h.id)} aria-pressed={on} aria-label={`Save ${h.title}`}><Icon n="heart" /></button>
     </div>
-  </a>
-);
+  );
+}
 
-const Cta = () => (
-  <section className="cta">
-    <h2>Looking for something specific?</h2>
-    <p>Tell us your area and budget and we will help you search.</p>
-    <a className="btn light" href="#/contact">Contact us</a>
-  </section>
-);
+function SearchBox() {
+  const [q, setQ] = useState("");
+  return (
+    <form className="searchbox" onSubmit={e => { e.preventDefault(); location.hash = `/homes?${new URLSearchParams({ q })}`; }}>
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="City, state or home type" aria-label="Search homes" />
+      <button aria-label="Search"><Icon n="search" /></button>
+    </form>
+  );
+}
 
-function Home({ homes, status }) {
-  const [deal, setDeal] = useState("");
-  const [area, setArea] = useState("");
-  const areas = [...new Set(homes.map(h => h.area))];
-  const search = e => {
-    e.preventDefault();
-    location.hash = `/properties?${new URLSearchParams({ deal, area })}`;
-  };
+function Afford({ homes }) {
+  const [income, setIncome] = useState(250000);
+  const [debts, setDebts] = useState(800);
+  const [down, setDown] = useState(200000);
+  const monthly = Math.max(0, (income / 12) * 0.36 - debts);
+  const r = 6.5 / 1200;
+  const max = down + (monthly * (1 - (1 + r) ** -360)) / r;
+  const fits = homes.filter(h => !h.rent && h.amount <= max).length;
+  const field = (label, value, set) => (
+    <label>{label}<input type="number" inputMode="numeric" min="0" value={value || ""} onChange={e => set(Number(e.target.value))} /></label>
+  );
+  return (
+    <div className="afford">
+      <div>
+        <h2>Find homes you can afford</h2>
+        <p className="muted">Enter three numbers for a quick estimate.</p>
+        {field("Yearly income ($)", income, setIncome)}
+        {field("Monthly debts ($)", debts, setDebts)}
+        {field("Down payment ($)", down, setDown)}
+      </div>
+      <div className="result">
+        <p>Estimated home price</p>
+        <strong>{usd(max)}</strong>
+        <p>{usd(monthly)} a month toward your loan</p>
+        <a className="btn" href={`#/homes?type=buy&max=${Math.round(max)}`}>See {fits} {fits === 1 ? "home" : "homes"} in range</a>
+        <small>Assumes 36% of income for debts, a 30-year loan at 6.5%. Excludes taxes and insurance. Not a loan offer.</small>
+      </div>
+    </div>
+  );
+}
+
+const services = [
+  ["home", "Buy a home", "Compare prices and space, then tour the ones that fit.", "Browse homes", "#/homes?type=buy"],
+  ["key", "Rent a home", "See monthly prices upfront and request a viewing.", "Find rentals", "#/homes?type=rent"],
+  ["tag", "Sell a home", "Tell us about your property and plan the next step.", "Talk to us", "#/contact"],
+];
+
+function Home({ homes, status, ...p }) {
   return (
     <>
-      <section className="hero" style={{ backgroundImage: `linear-gradient(#0006,#0008),url(${photo("exterior", 3)})` }}>
+      <section className="hero">
+        <img src="/photos/hero-1.jpg" alt="" />
         <div className="wrap">
-          <h1>Find a home that fits your life in Lagos</h1>
-          <p>Homes for rent and for sale in Lekki, Ajah, Yaba and beyond.</p>
-          <form className="search" onSubmit={search}>
-            <label>I want to
-              <select value={deal} onChange={e => setDeal(e.target.value)}>
-                <option value="">Rent or buy</option><option value="Rent">Rent</option><option value="Sale">Buy</option>
-              </select>
-            </label>
-            <label>Area
-              <select value={area} onChange={e => setArea(e.target.value)}>
-                <option value="">All areas</option>{areas.map(a => <option key={a}>{a}</option>)}
-              </select>
-            </label>
-            <button className="btn">Search</button>
-          </form>
+          <h1>Homes. Rentals.<br />Tours.</h1>
+          <SearchBox />
         </div>
       </section>
 
-      <section className="wrap section">
-        <div className="head"><h2>Featured properties</h2><a href="#/properties">View all →</a></div>
-        {status && <p>{status}</p>}
-        <div className="grid">{homes.slice(0, 3).map(h => <Card key={h.id} h={h} />)}</div>
+      <section className="wrap sec">
+        <div className="head"><h2>Homes for you</h2><a href="#/homes">See all</a></div>
+        {status && <p className="muted">{status}</p>}
+        <div className="rail">{homes.map(h => <Card key={h.id} h={h} {...p} />)}</div>
       </section>
 
-      <section className="wrap section">
-        <h2>Explore by area</h2>
-        <div className="areas">{areas.map((a, i) => (
-          <a key={a} href={`#/properties?area=${encodeURIComponent(a)}`} style={{ backgroundImage: `linear-gradient(transparent,#000a),url(${photo("exterior", i)})` }}>{a}</a>
+      <section className="wrap sec"><Afford homes={homes} /></section>
+
+      <section className="soft">
+        <div className="wrap sec three">{services.map(([icon, title, text, cta, href]) => (
+          <div className="service" key={title}>
+            <span><Icon n={icon} /></span>
+            <h3>{title}</h3>
+            <p className="muted">{text}</p>
+            <a className="btn ghost" href={href}>{cta}</a>
+          </div>
         ))}</div>
       </section>
 
-      <section className="band">
-        <div className="wrap section split">
-          <img src={photo("living", 4)} alt="A furnished living room" loading="lazy" />
-          <div>
-            <h2>A simpler way to house-hunt</h2>
-            <ul>
-              <li><b>Clear prices</b>Every listing shows its price upfront.</li>
-              <li><b>Easy to compare</b>Filter by area, bedrooms and budget.</li>
-              <li><b>Direct enquiries</b>Message us about any property in one tap.</li>
-            </ul>
-          </div>
-        </div>
+      <section className="wrap sec">
+        <h2>Explore by city</h2>
+        <div className="cities">{homes.map(h => (
+          <a key={h.id} href={`#/homes?q=${encodeURIComponent(h.place)}`}>
+            <img src={h.images[0]} alt="" loading="lazy" /><span>{h.place}</span>
+          </a>
+        ))}</div>
       </section>
-      <Cta />
     </>
   );
 }
 
-function Properties({ homes, status, params }) {
-  const [f, setF] = useState({ deal: params.get("deal") || "", area: params.get("area") || "", beds: "", max: "", sort: "" });
-  const set = k => e => setF({ ...f, [k]: e.target.value });
+function Homes({ homes, status, params, ...p }) {
+  const [type, setType] = useState(params.get("type") || "all");
+  const [q, setQ] = useState(params.get("q") || "");
+  const [beds, setBeds] = useState(0);
+  const [sort, setSort] = useState("new");
+  const [max, setMax] = useState(Number(params.get("max")) || 0);
+  const only = params.get("saved");
   const list = homes.filter(h =>
-    (!f.deal || h.deal === f.deal) && (!f.area || h.area === f.area) &&
-    (!f.beds || h.beds >= +f.beds) && (!f.max || h.amount <= +f.max));
-  if (f.sort) list.sort((a, b) => (f.sort === "low" ? a.amount - b.amount : b.amount - a.amount));
-  const budgets = f.deal === "Sale" ? [50e6, 100e6, 200e6] : f.deal === "Rent" ? [2e6, 5e6, 10e6] : [];
+    (type === "all" || h.rent === (type === "rent")) && h.beds >= beds && (!max || h.amount <= max) &&
+    h.title.toLowerCase().includes(q.toLowerCase()) && (!only || p.saved.includes(h.id)));
+  if (sort !== "new") list.sort((a, b) => (sort === "low" ? a.amount - b.amount : b.amount - a.amount));
   return (
-    <section className="wrap section page">
-      <h1>Properties</h1>
-      <div className="filters">
-        <select aria-label="Rent or sale" value={f.deal} onChange={e => setF({ ...f, deal: e.target.value, max: "" })}>
-          <option value="">Rent and sale</option><option value="Rent">For rent</option><option value="Sale">For sale</option>
-        </select>
-        <select aria-label="Area" value={f.area} onChange={set("area")}>
-          <option value="">All areas</option>{[...new Set(homes.map(h => h.area))].map(a => <option key={a}>{a}</option>)}
-        </select>
-        <select aria-label="Bedrooms" value={f.beds} onChange={set("beds")}>
-          <option value="">Any bedrooms</option>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}+ bedrooms</option>)}
-        </select>
-        <select aria-label="Budget" value={f.max} onChange={set("max")} disabled={!budgets.length}>
-          <option value="">{budgets.length ? "Any price" : "Price"}</option>{budgets.map(n => <option key={n} value={n}>Up to {naira(n)}</option>)}
-        </select>
-        <select aria-label="Sort" value={f.sort} onChange={set("sort")}>
-          <option value="">Default order</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option>
-        </select>
+    <section className="wrap sec page">
+      <h1>{only ? "Saved homes" : "Search homes"}</h1>
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="City, state or home type" aria-label="Search" />
+      <div className="chips">
+        <select value={type} onChange={e => { setType(e.target.value); setMax(0); }} aria-label="Buy or rent"><option value="all">Buy or rent</option><option value="buy">For sale</option><option value="rent">For rent</option></select>
+        <select value={beds} onChange={e => setBeds(+e.target.value)} aria-label="Bedrooms">{[0, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n ? `${n}+ beds` : "Beds"}</option>)}</select>
+        <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort"><option value="new">Newest</option><option value="low">Lowest price</option><option value="high">Highest price</option></select>
+        {max > 0 && <button onClick={() => setMax(0)}>Under {usd(max)} ✕</button>}
       </div>
-      <p className="muted">{status || `${list.length} ${list.length === 1 ? "property" : "properties"}`}</p>
-      <div className="grid">{list.map(h => <Card key={h.id} h={h} />)}</div>
+      <p className="muted">{status || `${list.length} ${list.length === 1 ? "result" : "results"}`}</p>
+      <div className="grid">{list.map(h => <Card key={h.id} h={h} {...p} />)}</div>
     </section>
   );
 }
 
-function Detail({ h }) {
-  const [main, setMain] = useState(0);
+function Mortgage({ price }) {
+  const [down, setDown] = useState(20);
+  const [rate, setRate] = useState(6.5);
+  const loan = price * (1 - down / 100), r = rate / 1200, n = 360;
+  const monthly = r ? (loan * r) / (1 - (1 + r) ** -n) : loan / n;
   return (
-    <section className="wrap section page">
-      <a href="#/properties">← All properties</a>
-      <div className="detail">
+    <div className="panel">
+      <h3>Estimated monthly payment</h3>
+      <p className="big">{usd(monthly)}</p>
+      <label>Down payment: {down}% ({usd(price * down / 100)})<input type="range" min="5" max="60" step="5" value={down} onChange={e => setDown(+e.target.value)} /></label>
+      <label>Interest rate: {rate}%<input type="range" min="3" max="10" step="0.25" value={rate} onChange={e => setRate(+e.target.value)} /></label>
+      <p className="muted">30-year loan, principal and interest only. Example rate, not an offer.</p>
+    </div>
+  );
+}
+
+function TourForm({ subject }) {
+  const send = e => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    const body = `Name: ${d.get("name")}\nPreferred date: ${d.get("date")}\n\n${d.get("note")}`;
+    location.href = `mailto:${EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+  return (
+    <form className="panel" id="tour" onSubmit={send}>
+      <h3>Request a tour</h3>
+      <input name="name" placeholder="Your name" aria-label="Your name" required />
+      <input name="date" type="date" aria-label="Preferred date" required />
+      <textarea name="note" rows="3" placeholder="Anything we should know?" aria-label="Message" />
+      <button className="btn">Send request</button>
+      <p className="muted">Opens your email app.</p>
+    </form>
+  );
+}
+
+function Detail({ h, saved, toggle }) {
+  const on = saved.includes(h.id);
+  return (
+    <article className="wrap sec page">
+      <a className="back" href="#/homes">← Back to search</a>
+      <div className="photos">{h.images.map((src, i) => <img key={src} src={src} alt={i ? "" : h.title} />)}</div>
+      <p className="muted">Swipe for more photos.{h.stock && " Illustrative photography."}</p>
+      <div className="cols">
         <div>
-          <img className="main" src={h.images[main]} alt={h.title} />
-          <div className="thumbs">{h.images.map((src, i) => (
-            <button key={i} className={i === main ? "on" : ""} onClick={() => setMain(i)} aria-label={`Photo ${i + 1}`}><img src={src} alt="" /></button>
-          ))}</div>
-          {h.stock && <p className="muted">Illustrative photos, not of this property.</p>}
-        </div>
-        <aside>
-          <p className="muted">For {h.deal.toLowerCase()} · {h.area}, Lagos</p>
-          <h1>{h.title}</h1>
-          <p className="price">{h.price}</p>
-          <div className="facts">
-            {h.beds > 0 && <span><b>{h.beds}</b>Bedrooms</span>}
-            <span><b>{h.area}</b>Area</span>
-            <span><b>{h.deal}</b>Listing type</span>
-          </div>
+          <p className="status">{h.rent ? "For rent" : "For sale"}</p>
+          <h1>{h.price}</h1>
+          <p className="specs">{specs(h)}</p>
+          <p>{h.name}, {h.place}</p>
+          <button className="btn ghost" onClick={() => toggle(h.id)}>{on ? "Saved ✓" : "Save home"}</button>
+          <h3>About this home</h3>
           <p>{h.about}</p>
-          <a className="btn full" target="_blank" rel="noreferrer" href={wa(`Hello LekkiNest, I'm interested in the ${h.title} (${h.price}).`)}>Enquire on WhatsApp</a>
-        </aside>
+          {!h.rent && <Mortgage price={h.amount} />}
+        </div>
+        <TourForm subject={`Tour request: ${h.title}`} />
       </div>
-    </section>
+    </article>
   );
 }
 
 const About = () => (
-  <>
-    <section className="wrap section page split">
-      <img src={photo("kitchen", 1)} alt="A modern kitchen" />
-      <div>
-        <h1>About LekkiNest</h1>
-        <p>LekkiNest is a concept property agency built to make finding a home in Lagos clearer and less stressful.</p>
-        <p>Browse with prices shown upfront, narrow your search, and ask about the homes you like.</p>
-      </div>
-    </section>
-    <Cta />
-  </>
+  <section className="wrap sec page">
+    <h1>About {BRAND}</h1>
+    <img className="wide" src={photo("exterior", 1)} alt="A modern house" />
+    <p>{BRAND} is a concept brokerage showing how a clear, modern home search can work.</p>
+  </section>
 );
 
-function Contact() {
-  const send = e => {
-    e.preventDefault();
-    const d = new FormData(e.target);
-    window.open(wa(`Hello LekkiNest, I'm ${d.get("name")}. ${d.get("message")}`), "_blank");
-  };
-  return (
-    <section className="wrap section page">
-      <h1>Contact us</h1>
-      <p>Send your enquiry and we will continue on WhatsApp.</p>
-      <form className="contact" onSubmit={send}>
-        <label>Your name<input name="name" required /></label>
-        <label>What are you looking for?<textarea name="message" rows="5" required /></label>
-        <button className="btn">Send on WhatsApp</button>
-      </form>
-    </section>
-  );
+const Contact = () => (
+  <section className="wrap sec page narrow">
+    <h1>Talk to us</h1>
+    <p className="muted">Buying, renting or selling, tell us what you need.</p>
+    <TourForm subject="Website enquiry" />
+  </section>
+);
+
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem("saved")) || []; } catch { return []; }
 }
 
 export default function App() {
-  const [homes, setHomes] = useState([]);
-  const [status, setStatus] = useState("Loading properties…");
+  const [raw, setRaw] = useState([]);
+  const [status, setStatus] = useState("Loading homes…");
   const [hash, setHash] = useState(location.hash);
   const [menu, setMenu] = useState(false);
+  const [saved, setSaved] = useState(readSaved);
 
   useEffect(() => {
     fetch(API)
       .then(r => { if (!r.ok) throw new Error(); return r.json(); })
-      .then(d => { setHomes(d.map(toHome).filter(Boolean).map((h, i) => (h.stock ? { ...h, images: ["exterior", "living", "kitchen", "bedroom"].map(n => photo(n, i)) } : h))); setStatus(""); })
-      .catch(() => setStatus("We could not load the properties. Please refresh."));
+      .then(d => {
+        const list = d.map(toHome).filter(Boolean);
+        setRaw(list);
+        setStatus(list.length ? "" : "No US listings yet. Publish them as Pages in WordPress.");
+      })
+      .catch(() => setStatus("We could not load the homes. Please refresh."));
   }, []);
 
   useEffect(() => {
-    const go = () => { setHash(location.hash); setMenu(false); window.scrollTo(0, 0); };
+    const go = () => { setHash(location.hash); setMenu(false); window.scrollTo({ top: 0, behavior: "instant" }); };
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
 
+  const homes = raw.map((h, i) => ({
+    ...h,
+    stock: !h.own.length,
+    images: h.own.length ? h.own : ["exterior", "living", "kitchen", "bedroom"].map(n => photo(n, i)),
+  }));
+  const toggle = id => {
+    const next = saved.includes(id) ? saved.filter(x => x !== id) : [...saved, id];
+    setSaved(next);
+    try { localStorage.setItem("saved", JSON.stringify(next)); } catch { /* private mode */ }
+  };
+  const p = { homes, status, saved, toggle };
+
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
-  const home = path.startsWith("/property/") && homes.find(h => h.id === path.split("/")[2]);
+  const one = path.startsWith("/home/") && homes.find(h => h.id === path.split("/")[2]);
   let view;
-  if (path === "/properties") view = <Properties key={hash} homes={homes} status={status} params={new URLSearchParams(query)} />;
-  else if (path.startsWith("/property/")) view = home ? <Detail key={home.id} h={home} /> : <p className="wrap section page">{status || "Property not found."}</p>;
+  if (path === "/homes") view = <Homes key={hash} params={new URLSearchParams(query)} {...p} />;
+  else if (path.startsWith("/home/")) view = one ? <Detail key={one.id} h={one} {...p} /> : <p className="wrap sec page">{status || "Home not found."}</p>;
   else if (path === "/about") view = <About />;
   else if (path === "/contact") view = <Contact />;
-  else view = <Home homes={homes} status={status} />;
+  else view = <Home {...p} />;
+  const links = [["Buy", "#/homes?type=buy"], ["Rent", "#/homes?type=rent"], ["Sell", "#/contact"], ["About", "#/about"]];
 
   return (
     <>
       <header>
-        <div className="wrap bar">
-          <a className="logo" href="#/">LekkiNest</a>
-          <button className="menu" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menu">{menu ? "✕" : "☰"}</button>
-          <nav className={menu ? "open" : ""}>
-            <a href="#/">Home</a><a href="#/properties">Properties</a><a href="#/about">About</a><a href="#/contact">Contact</a>
-          </nav>
-        </div>
+        <a className="logo" href="#/"><Icon n="home" />{BRAND}</a>
+        <nav className={menu ? "open" : ""}>{links.map(([t, href]) => <a key={t} href={href} onClick={() => setMenu(false)}>{t}</a>)}</nav>
+        <a className="btn small" href="#/contact">Contact</a>
       </header>
       <main>{view}</main>
       <footer>
         <div className="wrap">
-          <b className="logo">LekkiNest</b>
-          <p><a href="#/properties">Properties</a> · <a href="#/about">About</a> · <a href="#/contact">Contact</a></p>
-          <p>Demonstration project. LekkiNest and its listings are fictional. Stock photos from Pixabay.</p>
+          <div className="foot">{links.map(([t, href]) => <a key={t} href={href}>{t}</a>)}<a href="#/contact">Contact</a><a href="#/homes?saved=1">Saved homes</a></div>
+          <p>Demonstration project. {BRAND} and its listings are fictional. Stock photography from Pixabay.</p>
+          <b>© 2027 {BRAND}</b>
         </div>
       </footer>
+      <div className="tabbar">
+        <a href="#/homes"><Icon n="search" />Search</a>
+        <a href="#/homes?saved=1"><Icon n="heart" />Saved ({saved.length})</a>
+        <a href="#/contact"><Icon n="tour" />Tour</a>
+        <button onClick={() => setMenu(!menu)} aria-expanded={menu}><Icon n="menu" />Menu</button>
+      </div>
     </>
   );
 }
